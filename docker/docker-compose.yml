@@ -1,0 +1,56 @@
+services:
+  talos_aibot:
+    container_name: talos_aibot
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: talos-aibot:latest
+    tty: true
+    stdin_open: true
+    restart: unless-stopped
+    runtime: nvidia
+    network_mode: host
+    ipc: host
+
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - PULSE_SERVER=${PULSE_SERVER:-}
+      - DISPLAY=${DISPLAY:-}
+
+    volumes:
+      # Application source (live editing)
+      - ../src:/app/src
+      - ../requirements.txt:/app/requirements.txt:ro
+
+      # Environment config
+      - ../.env:/app/.env:ro
+
+      # Models (read-only, large files)
+      - ../models:/app/models:ro
+
+      # Scripts
+      - ../scripts:/app/scripts:ro
+
+      # RAG data and index
+      - ../index_store:/app/index_store
+      - ../src/data:/app/src/data:ro
+
+      # Audio devices
+      - /dev/snd:/dev/snd
+
+      # PulseAudio socket (for local PipeWire/PulseAudio)
+      - ${XDG_RUNTIME_DIR:-/run/user/1000}/pulse:/run/user/1000/pulse:ro
+
+      # HuggingFace cache (avoid re-downloading models per container)
+      - hf_cache:/root/.cache/huggingface
+
+    devices:
+      - /dev/snd
+
+    # Needed for ALSA device access
+    group_add:
+      - audio
+
+volumes:
+  hf_cache:
