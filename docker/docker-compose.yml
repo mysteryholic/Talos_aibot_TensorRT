@@ -1,22 +1,40 @@
 services:
   talos_aibot:
     container_name: talos_aibot
+    platform: linux/arm64
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: talos-aibot:latest
+    image: talos-aibot-orin:latest
+    init: true
     tty: true
     stdin_open: true
     restart: unless-stopped
+    stop_grace_period: 15s
     runtime: nvidia
     network_mode: host
     ipc: host
+    shm_size: "2gb"
+    
+    # [추가] NVIDIA 컨테이너 권장: 메모리 및 스택 제한 해제 (안정성 향상)
+    ulimits:
+      memlock: -1
+      stack: 67108864
+
+    working_dir: /app
+
+    env_file:
+      - ../.env
 
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=all
-      - PULSE_SERVER=${PULSE_SERVER:-}
+      
+      # [핵심 수정] 호스트 시스템의 PulseAudio 네이티브 소켓을 활용하여 paplay 로 재생하도록 지원합니다.
+      - PULSE_SERVER=unix:/run/user/1000/pulse/native
+      
       - DISPLAY=${DISPLAY:-}
+      - PYTHONUNBUFFERED=1
 
     volumes:
       # Application source (live editing)
@@ -27,7 +45,7 @@ services:
       - ../.env:/app/.env:ro
 
       # Models (read-only, large files)
-      - ../models:/app/models:ro
+      - ../../talos_aibot_jetson/models:/app/models:ro
 
       # Scripts
       - ../scripts:/app/scripts:ro
@@ -36,11 +54,13 @@ services:
       - ../index_store:/app/index_store
       - ../src/data:/app/src/data:ro
 
-      # Audio devices
+      # Audio devices (ALSA 연결)
       - /dev/snd:/dev/snd
+      - /run/udev:/run/udev:ro
 
-      # PulseAudio socket (for local PipeWire/PulseAudio)
-      - ${XDG_RUNTIME_DIR:-/run/user/1000}/pulse:/run/user/1000/pulse:ro
+      # Host PulseAudio Native Socket Integration
+      - /run/user/1000/pulse:/run/user/1000/pulse:ro
+      - ~/.config/pulse/cookie:/root/.config/pulse/cookie:ro
 
       # HuggingFace cache (avoid re-downloading models per container)
       - hf_cache:/root/.cache/huggingface
@@ -48,9 +68,18 @@ services:
     devices:
       - /dev/snd
 
-    # Needed for ALSA device access
+    # ALSA 장치 접근 권한 부여
     group_add:
       - audio
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+    # 수동 실행을 위해 대기 상태 유지
+    command: ["tail", "-f", "/dev/null"]
 
 volumes:
   hf_cache:

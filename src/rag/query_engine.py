@@ -43,13 +43,21 @@ def _build_section_action_map(context: str) -> list[tuple[str, list[dict]]]:
     return sections
 
 
-def _match_actions(reply: str, sections: list[tuple[str, list[dict]]]) -> list[dict]:
-    """Find the section whose text best overlaps with the LLM reply."""
+def _match_actions(reply: str, actions_from_llm: list[dict], sections: list[tuple[str, list[dict]]]) -> list[dict]:
+    """Determine final robot actions.
+    
+    1. If the LLM successfully output a specific action (not idle/wave), trust the LLM.
+    2. Otherwise, check if the reply indicates a direction based on overlap.
+    """
+    valid_llm_actions = [a for a in actions_from_llm if a.get("skill") not in ("idle", "wave")]
+    if valid_llm_actions:
+        return valid_llm_actions
+
     if not sections:
-        return [{"skill": "idle"}]
+        return [{"skill": "wave"}]
 
     best_score = 0
-    best_actions: list[dict] = [{"skill": "idle"}]
+    best_actions: list[dict] = [{"skill": "wave"}]
 
     reply_chars = set(reply)
     for section_text, actions in sections:
@@ -88,7 +96,8 @@ def query(index: VectorStoreIndex, user_query: str, top_k: int = 3,
     result = generator.generate_json(user_query=user_query, context=context)
 
     reply = result.get("reply", "")
-    result["actions"] = _match_actions(reply, sections)
+    llm_actions = result.get("actions", [])
+    result["actions"] = _match_actions(reply, llm_actions, sections)
 
     if verbose:
         import json

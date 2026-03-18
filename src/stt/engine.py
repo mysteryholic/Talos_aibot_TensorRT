@@ -12,31 +12,28 @@ TARGET_RATE = 16000
 CHUNK_SEC = 0.3
 PRE_SPEECH_BUFFER = 3  # keep N chunks before speech start so first syllable isn't cut
 
-_USE_PULSE = bool(os.environ.get("PULSE_SERVER"))
+# [최종 수정] 스피커(TTS)는 PulseAudio TCP를 사용하지만, 
+# 마이크(STT)는 도커 내부의 ALSA 하드웨어를 직접 써야 하므로 Pulse 로직을 강제 무력화합니다.
+_USE_PULSE = False
 
 
 def _pick_device_rate() -> tuple[int, int]:
-    """Return (device_index, native_samplerate) for the default input device.
-
-    Tries TARGET_RATE first; falls back to the device's default rate so that
-    raw ALSA devices (which don't resample) still work.
-    """
-    try:
-        info = sd.query_devices(kind="input")
-    except sd.PortAudioError:
-        return -1, TARGET_RATE
-
-    native = int(info["default_samplerate"])
-    dev_idx = sd.default.device[0]
+    import os
+    import sounddevice as sd
+    
+    env_str = os.environ.get("STT_DEVICE_INDEX")
+    if env_str and env_str.isdigit():
+        dev_idx = int(env_str)
+    else:
+        dev_idx = sd.default.device[0]
 
     try:
-        sd.check_input_settings(device=dev_idx, samplerate=float(TARGET_RATE),
-                                channels=1, dtype="float32")
-        return dev_idx, TARGET_RATE
-    except (sd.PortAudioError, ValueError):
-        pass
-
-    return dev_idx, native
+        info = sd.query_devices(dev_idx)
+        native = int(info["default_samplerate"])
+        return dev_idx, native
+    except Exception as e:
+        print(f"  [경고] 장치 검색 오류: {e}")
+        return dev_idx, 16000
 
 
 class STTEngine:
@@ -64,11 +61,14 @@ class STTEngine:
             try:
                 probe = PulseRecorder(rate=TARGET_RATE)
                 probe.close()
-            except RuntimeError as e:
-                print(f"  [경고] PulseAudio 연결 실패: {e}")
-                print(f"  PULSE_SERVER={os.environ.get('PULSE_SERVER')}")
-                raise
-            backend = f"PulseAudio ({os.environ.get('PULSE_SERVER')})"
+                backend = f"PulseAudio ({os.environ.get('PULSE_SERVER')})"
+            except Exception as e:
+                print(f"  [경고] PulseAudio 마이크 연결 실패: {e}")
+                print(f"  [알림] 마이크는 로컬 장치(ALSA)로 우회합니다. 스피커는 Pulse를 사용합니다.")
+                self._use_pulse = False  # 마이크는 펄스 사용 취소
+                self._dev_idx, self._hw_rate = _pick_device_rate()
+                self._need_resample = (self._hw_rate != TARGET_RATE)
+                backend = f"ALSA hw={self._hw_rate}Hz" + (f"→{TARGET_RATE}Hz" if self._need_resample else "") + " (Mic Only)"
         else:
             self._dev_idx, self._hw_rate = _pick_device_rate()
             self._need_resample = (self._hw_rate != TARGET_RATE)
@@ -136,36 +136,39 @@ class STTEngine:
 
     def _record_sounddevice(self) -> np.ndarray:
         """Record via sounddevice / PortAudio (local ALSA)."""
+        import sys
+        import collections
+        import sounddevice as sd
+        import numpy as np
+
         hw_rate = self._hw_rate
         chunk_samples = int(CHUNK_SEC * hw_rate)
         max_silent_chunks = int(self._silence_duration / CHUNK_SEC)
 
-        print("\n=== Listening (speak now, silence to stop) ===")
+        print(f"\n=== Listening (장치: {self._dev_idx}번, int16 호환 모드) ===")
         sys.stdout.flush()
 
-        ring_buffer: collections.deque[np.ndarray] = collections.deque(maxlen=PRE_SPEECH_BUFFER)
-        frames: list[np.ndarray] = []
+        ring_buffer = collections.deque(maxlen=PRE_SPEECH_BUFFER)
+        frames = []
         silent_chunks = 0
         speech_started = False
 
         try:
-            stream_ctx = sd.InputStream(samplerate=hw_rate, channels=1, dtype="float32",
+            stream_ctx = sd.InputStream(device=self._dev_idx, samplerate=hw_rate, channels=1, dtype="int16",
                                         blocksize=chunk_samples)
-        except (sd.PortAudioError, OSError) as e:
-            raise RuntimeError(
-                f"마이크 연결 실패: {e}\n\n"
-                "원격 접속 시 PulseAudio 포워딩이 필요합니다:\n"
-                "  1. 로컬 PC: ./scripts/connect_audio.sh <로봇PC_IP>\n"
-                "  2. 로봇 PC: ./scripts/run_with_audio.sh\n\n"
-                "또는 수동 설정:\n"
-                "  export PULSE_SERVER=tcp:localhost:24713"
-            ) from e
+        except Exception as e:
+            raise RuntimeError(f"마이크 연결 실패: {e}") from e
 
         with stream_ctx as stream:
             while True:
-                chunk, _ = stream.read(chunk_samples)
-                chunk = chunk.flatten()
+                raw_chunk, _ = stream.read(chunk_samples)
+
+                # int16 데이터를 파이썬이 이해할 수 있는 float32 형식으로 변환 (볼륨 2배 증폭)
+                chunk = (raw_chunk.flatten().astype(np.float32) / 32768.0) * 2.0
                 energy = self._energy(chunk)
+
+                # 눈으로 소리가 들어오는지 직접 확인하는 디버그 코드 (게이지 역할)
+                print(f"  [Debug] 마이크 에너지 레벨: {energy:.5f}", end='\r')
 
                 if not speech_started:
                     ring_buffer.append(chunk)
@@ -173,7 +176,7 @@ class STTEngine:
                         speech_started = True
                         frames.extend(ring_buffer)
                         ring_buffer.clear()
-                        print(f"  ... speech detected (energy={energy:.4f})", flush=True)
+                        print(f"\n  ... speech detected (energy={energy:.4f})", flush=True)
                 else:
                     frames.append(chunk)
                     if self._is_silent(chunk):
@@ -184,7 +187,8 @@ class STTEngine:
                         silent_chunks = 0
 
         audio = np.concatenate(frames)
-
+        
+        import soxr
         if self._need_resample:
             audio = soxr.resample(audio, hw_rate, TARGET_RATE)
 
@@ -207,7 +211,14 @@ class STTEngine:
             from src.audio.pulse import pa_play
             pa_play(audio, rate=TARGET_RATE)
         else:
-            sd.play(audio, samplerate=TARGET_RATE)
+            dev_str = os.environ.get("TTS_DEVICE_INDEX")
+            if dev_str:
+                try:
+                    sd.play(audio, samplerate=TARGET_RATE, device=int(dev_str))
+                except ValueError:
+                    sd.play(audio, samplerate=TARGET_RATE)
+            else:
+                sd.play(audio, samplerate=TARGET_RATE)
             sd.wait()
 
     def transcribe(self, audio: np.ndarray) -> str:

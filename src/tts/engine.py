@@ -4,31 +4,26 @@ import io
 import os
 import sys
 import tempfile
+import subprocess
 
 import numpy as np
-import sounddevice as sd
 import soundfile as sf
+import librosa
 from melo.api import TTS
 
-_USE_PULSE = bool(os.environ.get("PULSE_SERVER"))
-
-
 class TTSEngine:
-    def __init__(self, device: str = "cuda", speed: float = 1.3):
-        self._model = TTS(language="KR", device=device)
+    def __init__(self, device: str = "cpu", speed: float = 1.3):
+        self._model = TTS(language="KR", device="cpu")
         self._speaker_id = self._model.hps.data.spk2id["KR"]
         self._speed = speed
-        backend = f"PulseAudio ({os.environ.get('PULSE_SERVER')})" if _USE_PULSE else "ALSA"
-        print(f"  TTS loaded: MeloTTS-Korean (device={device}, speed={speed}, audio={backend})")
+        print(f"  TTS loaded: MeloTTS-Korean (device=cpu, speed={speed}, audio=Default System Route with Wakeup)")
 
     def speak(self, text: str) -> None:
-        """Synthesize Korean text and play audio in real-time."""
         if not text or not text.strip():
             return
 
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
             tmp_path = tmp.name
-
 
         try:
             _orig_stdout = sys.stdout
@@ -37,43 +32,59 @@ class TTSEngine:
                 self._model.tts_to_file(text, self._speaker_id, tmp_path, speed=self._speed)
             finally:
                 sys.stdout = _orig_stdout
-            data, sr = sf.read(tmp_path, dtype="float32")
 
-            if _USE_PULSE:
-                from src.audio.pulse import pa_play
-                pa_play(data, rate=sr)
-            else:
-                try:
-                    sd.play(data, samplerate=sr)
-                    sd.wait()
-                except (sd.PortAudioError, OSError) as e:
-                    print(
-                        f"\n  [오류] 스피커 재생 실패: {e}\n"
-                        "  원격 접속 시 PulseAudio 포워딩이 필요합니다:\n"
-                        "    1. 로컬 PC: ./scripts/connect_audio.sh <로봇PC_IP>\n"
-                        "    2. 로봇 PC: ./scripts/run_with_audio.sh\n"
-                        "  또는: export PULSE_SERVER=tcp:localhost:24713"
-                    )
+            try:
+                # 1. 포맷 맞추기
+                data, sr = librosa.load(tmp_path, sr=48000)
+                max_amp = np.max(np.abs(data))
+                if max_amp > 0:
+                    data = data / max_amp
+                if len(data.shape) == 1:
+                    data = np.column_stack((data, data))
+                
+                # ---------------------------------------------------------
+                # [핵심 해결책] 스피커 절전모드 깨우기용 2.5초 무음 패딩 추가
+                # ---------------------------------------------------------
+                silence_sec = 2.5
+                silence_samples = int(48000 * silence_sec)
+                silence = np.zeros((silence_samples, 2), dtype=data.dtype)
+                
+                # 무음 2.5초를 실제 AI 목소리 앞에 붙임
+                data_with_wakeup = np.vstack((silence, data))
+
+                # 저장
+                sf.write(tmp_path, data_with_wakeup, 48000, subtype='PCM_16')
+
+                # [최종 복구] aplay 사용
+                # PulseAudio(paplay) 연동은 권한 문제로 오디오 스트림이 호스트에서 Drop 되는 현상이 있습니다.
+                # 컨테이너와 ALSA 데드락 문제가 해결되었으므로 원래의 aplay가 가장 안정적입니다.
+                tts_idx = os.environ.get("TTS_DEVICE_INDEX", "1")
+                cmd = [
+                    "aplay", 
+                    "-D", f"plughw:{tts_idx},0", 
+                    tmp_path
+                ]
+                subprocess.run(cmd, check=True)
+                
+            except Exception as e:
+                print(f"\n  [오류] 재생 실패: {e}")
+
         finally:
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)
 
     def synthesize_to_file(self, text: str, output_path: str) -> str:
-        """Synthesize Korean text and save to WAV file."""
         if not text or not text.strip():
             return ""
-
         os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
         self._model.tts_to_file(text, self._speaker_id, output_path, speed=self._speed)
         return output_path
 
-
 _instance: TTSEngine | None = None
-
 
 def get_tts_engine() -> TTSEngine:
     global _instance
     if _instance is None:
-        from src.config import TTS_SPEED, TTS_DEVICE
-        _instance = TTSEngine(device=TTS_DEVICE, speed=TTS_SPEED)
+        from src.config import TTS_SPEED
+        _instance = TTSEngine(device="cpu", speed=TTS_SPEED)
     return _instance

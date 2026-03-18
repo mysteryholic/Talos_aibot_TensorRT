@@ -100,3 +100,8 @@ talos_aibot/
 │       └── registry.py       # allowed skills + execution
 └── index_store/              # generated FAISS index (gitignored)
 ```
+
+
+```bash
+export PULSE_SERVER=unix:/run/user/1000/pulse/native
+```
