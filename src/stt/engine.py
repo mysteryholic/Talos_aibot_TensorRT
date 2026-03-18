@@ -21,11 +21,22 @@ def _pick_device_rate() -> tuple[int, int]:
     import os
     import sounddevice as sd
     
+<<<<<<< HEAD
     env_str = os.environ.get("STT_DEVICE_INDEX")
     if env_str and env_str.isdigit():
         dev_idx = int(env_str)
     else:
         dev_idx = sd.default.device[0]
+=======
+    env_str = os.environ.get("STT_DEVICE_INDEX", "auto")
+    if env_str.isdigit():
+        dev_idx = int(env_str)
+    else:
+        # 'auto' or empty config -> Use auto discovery
+        from src.audio.device_utils import get_auto_mic_index
+        auto_idx = get_auto_mic_index()
+        dev_idx = auto_idx if auto_idx is not None else sd.default.device[0]
+>>>>>>> 0ef693b (auto_detect_audiodevice)
 
     try:
         info = sd.query_devices(dev_idx)
@@ -211,10 +222,24 @@ class STTEngine:
             from src.audio.pulse import pa_play
             pa_play(audio, rate=TARGET_RATE)
         else:
+<<<<<<< HEAD
             dev_str = os.environ.get("TTS_DEVICE_INDEX")
             if dev_str:
                 try:
                     sd.play(audio, samplerate=TARGET_RATE, device=int(dev_str))
+=======
+            dev_str = os.environ.get("TTS_DEVICE_INDEX", "auto")
+            dev_idx = None
+            if dev_str.isdigit():
+                dev_idx = int(dev_str)
+            else:
+                from src.audio.device_utils import get_auto_speaker_index
+                dev_idx = get_auto_speaker_index()
+
+            if dev_idx is not None:
+                try:
+                    sd.play(audio, samplerate=TARGET_RATE, device=dev_idx)
+>>>>>>> 0ef693b (auto_detect_audiodevice)
                 except ValueError:
                     sd.play(audio, samplerate=TARGET_RATE)
             else:

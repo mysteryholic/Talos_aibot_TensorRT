@@ -58,7 +58,19 @@ class TTSEngine:
                 # [최종 복구] aplay 사용
                 # PulseAudio(paplay) 연동은 권한 문제로 오디오 스트림이 호스트에서 Drop 되는 현상이 있습니다.
                 # 컨테이너와 ALSA 데드락 문제가 해결되었으므로 원래의 aplay가 가장 안정적입니다.
+<<<<<<< HEAD
                 tts_idx = os.environ.get("TTS_DEVICE_INDEX", "1")
+=======
+                tts_idx_str = os.environ.get("TTS_DEVICE_INDEX", "auto")
+                if tts_idx_str.isdigit():
+                    tts_idx = int(tts_idx_str)
+                else:
+                    from src.audio.device_utils import get_auto_speaker_index
+                    tts_idx = get_auto_speaker_index()
+                    if tts_idx is None:
+                        tts_idx = 1  # Fallback
+                        
+>>>>>>> 0ef693b (auto_detect_audiodevice)
                 cmd = [
                     "aplay", 
                     "-D", f"plughw:{tts_idx},0", 
