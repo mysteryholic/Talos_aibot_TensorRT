@@ -102,9 +102,16 @@ def cmd_chat(tts: bool = False) -> None:
 def cmd_listen(tts: bool = False, playback: bool = False) -> None:
     from src.rag.query_engine import query
     from src.stt.engine import get_stt_engine
+    import numpy as np
 
     index = _preload(tts=tts)
     stt = get_stt_engine()
+
+    # STT CUDA 워밍업 (첫 추론 JIT 컴파일 지연 제거)
+    print("  STT warming up ...")
+    _dummy = np.zeros(16000, dtype=np.float32)  # 1초 무음
+    stt.transcribe(_dummy)
+    print("  STT ready!")
 
     CYAN = "\033[36m"
     BOLD = "\033[1m"
@@ -120,10 +127,9 @@ def cmd_listen(tts: bool = False, playback: bool = False) -> None:
             print(f"\n{BOLD}{CYAN}  🎤 \"{text}\"{RESET}")
             t0 = time.time()
             query(index, user_query=text, tts=tts)
-            print(f"{DIM}  ─ {time.time() - t0:.1f}s{RESET}\n")
+            print(f"{DIM}  ── 총 응답시간: {time.time() - t0:.1f}s ──{RESET}\n")
     except KeyboardInterrupt:
         print("\n\nBye!")
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(

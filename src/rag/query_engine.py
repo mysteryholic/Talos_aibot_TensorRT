@@ -71,6 +71,8 @@ def _match_actions(reply: str, actions_from_llm: list[dict], sections: list[tupl
 def query(index: VectorStoreIndex, user_query: str, top_k: int = 3,
           tts: bool = False, verbose: bool = False) -> dict[str, Any]:
     """Retrieve context from the FAISS index, generate JSON via llama.cpp, print results."""
+    import time
+    t_rag = time.time()
     retriever = index.as_retriever(similarity_top_k=top_k)
     nodes = retriever.retrieve(user_query)
 
@@ -110,14 +112,28 @@ def query(index: VectorStoreIndex, user_query: str, top_k: int = 3,
         from src.tts.engine import get_tts_engine
         engine = get_tts_engine()
 
+<<<<<<< HEAD
     result = {}
     reply_full = ""
+=======
+    print(f"  ⚡ RAG 검색: {time.time() - t_rag:.2f}s")
+
+    result = {}
+    reply_full = ""
+    t_llm = time.time()
+    first_token_time = None
+>>>>>>> f5ea495 (speed improvement)
 
     print(f"  {GREEN}{BOLD}💬 ", end="")
     try:
         # LLM Engine에서 문장을 실시간(Streaming)으로 뽑아옴
         for event_type, content in generator.generate_stream(user_query=user_query, context=context):
             if event_type == "sentence":
+<<<<<<< HEAD
+=======
+                if first_token_time is None:
+                    first_token_time = time.time()
+>>>>>>> f5ea495 (speed improvement)
                 print(content, end=" ", flush=True)
                 reply_full += content + " "
                 if engine:
@@ -130,9 +146,18 @@ def query(index: VectorStoreIndex, user_query: str, top_k: int = 3,
         reply_full = result.get("reply", "")
         print(f"{reply_full}", end="")
         if engine and reply_full:
+<<<<<<< HEAD
             engine.speak(reply_full)
 
     print(f"{RESET}")
+=======
+            engine.speak_stream(reply_full)
+
+    print(f"{RESET}")
+    t_llm_done = time.time()
+    if first_token_time:
+        print(f"  ⚡ LLM 첫 문장: {first_token_time - t_llm:.2f}s | 전체: {t_llm_done - t_llm:.2f}s")
+>>>>>>> f5ea495 (speed improvement)
     result["reply"] = reply_full.strip()
 
     llm_actions = result.get("actions", [])

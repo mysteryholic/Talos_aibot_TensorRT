@@ -3,6 +3,7 @@ from __future__ import annotations
 import collections
 import os
 import sys
+import time
 import numpy as np
 import sounddevice as sd
 import soxr
@@ -12,8 +13,7 @@ TARGET_RATE = 16000
 CHUNK_SEC = 0.3
 PRE_SPEECH_BUFFER = 3  # keep N chunks before speech start so first syllable isn't cut
 
-# [최종 수정] 스피커(TTS)는 PulseAudio TCP를 사용하지만, 
-# 마이크(STT)는 도커 내부의 ALSA 하드웨어를 직접 써야 하므로 Pulse 로직을 강제 무력화합니다.
+# 마이크(STT)는 도커 내부의 ALSA 하드웨어를 직접 사용
 _USE_PULSE = False
 
 
@@ -25,7 +25,6 @@ def _pick_device_rate() -> tuple[int, int]:
     if env_str.isdigit():
         dev_idx = int(env_str)
     else:
-        # 'auto' or empty config -> Use auto discovery
         from src.audio.device_utils import get_auto_mic_index
         auto_idx = get_auto_mic_index()
         dev_idx = auto_idx if auto_idx is not None else sd.default.device[0]
@@ -42,7 +41,7 @@ def _pick_device_rate() -> tuple[int, int]:
 class STTEngine:
     def __init__(
         self,
-        model_size: str = "medium",
+        model_size: str = "small",
         language: str = "ko",
         device: str = "cuda",
         compute_type: str = "float16",
@@ -60,18 +59,17 @@ class STTEngine:
             from src.audio.pulse import PulseRecorder  # noqa: F811
             self._hw_rate = TARGET_RATE
             self._need_resample = False
-            # Verify PulseAudio connection early
             try:
                 probe = PulseRecorder(rate=TARGET_RATE)
                 probe.close()
                 backend = f"PulseAudio ({os.environ.get('PULSE_SERVER')})"
             except Exception as e:
                 print(f"  [경고] PulseAudio 마이크 연결 실패: {e}")
-                print(f"  [알림] 마이크는 로컬 장치(ALSA)로 우회합니다. 스피커는 Pulse를 사용합니다.")
-                self._use_pulse = False  # 마이크는 펄스 사용 취소
+                print(f"  [알림] 마이크는 로컬 장치(ALSA)로 우회합니다.")
+                self._use_pulse = False
                 self._dev_idx, self._hw_rate = _pick_device_rate()
                 self._need_resample = (self._hw_rate != TARGET_RATE)
-                backend = f"ALSA hw={self._hw_rate}Hz" + (f"→{TARGET_RATE}Hz" if self._need_resample else "") + " (Mic Only)"
+                backend = f"ALSA hw={self._hw_rate}Hz" + (f"→{TARGET_RATE}Hz" if self._need_resample else "")
         else:
             self._dev_idx, self._hw_rate = _pick_device_rate()
             self._need_resample = (self._hw_rate != TARGET_RATE)
@@ -139,11 +137,6 @@ class STTEngine:
 
     def _record_sounddevice(self) -> np.ndarray:
         """Record via sounddevice / PortAudio (local ALSA)."""
-        import sys
-        import collections
-        import sounddevice as sd
-        import numpy as np
-
         hw_rate = self._hw_rate
         chunk_samples = int(CHUNK_SEC * hw_rate)
         max_silent_chunks = int(self._silence_duration / CHUNK_SEC)
@@ -166,11 +159,10 @@ class STTEngine:
             while True:
                 raw_chunk, _ = stream.read(chunk_samples)
 
-                # int16 데이터를 파이썬이 이해할 수 있는 float32 형식으로 변환 (볼륨 2배 증폭)
+                # int16 → float32 변환 (볼륨 2배 증폭)
                 chunk = (raw_chunk.flatten().astype(np.float32) / 32768.0) * 2.0
                 energy = self._energy(chunk)
 
-                # 눈으로 소리가 들어오는지 직접 확인하는 디버그 코드 (게이지 역할)
                 print(f"  [Debug] 마이크 에너지 레벨: {energy:.5f}", end='\r')
 
                 if not speech_started:
@@ -230,19 +222,40 @@ class STTEngine:
                 sd.play(audio, samplerate=TARGET_RATE)
             sd.wait()
 
+    def _preprocess_audio(self, audio: np.ndarray) -> np.ndarray:
+        """오디오 전처리: 노이즈 게이트 + 정규화 → 인식 정확도 향상."""
+        # 1. 노이즈 게이트: 아주 작은 소리(배경 소음) 제거
+        noise_gate = 0.01
+        audio = np.where(np.abs(audio) < noise_gate, 0.0, audio)
+        
+        # 2. 정규화: 최대 진폭을 0.95로 맞춰서 Whisper에 일정한 볼륨 전달
+        max_amp = np.max(np.abs(audio))
+        if max_amp > 0.01:
+            audio = audio * (0.95 / max_amp)
+        
+        return audio.astype(np.float32)
+
     def transcribe(self, audio: np.ndarray) -> str:
-        """Transcribe numpy audio array to text."""
+        """Transcribe numpy audio array to text.
+        
+        핵심 최적화:
+        - vad_filter=False (녹음 단계에서 이미 VAD 처리, Silero 중복 제거)
+        - 오디오 전처리로 노이즈 제거 + 볼륨 정규화
+        """
+        audio = self._preprocess_audio(audio)
+        t0 = time.time()
         segments, info = self._model.transcribe(
             audio,
             language=self._language,
             beam_size=5,
-            vad_filter=True,
-            initial_prompt="이것은 한국어 음성입니다. 건물 안내, 화장실, 엘리베이터, 회의실 등에 대한 질문입니다.",
+            vad_filter=False,
+            initial_prompt="건물 안내, 화장실, 엘리베이터, 회의실, 로비, 카페에 대한 한국어 질문입니다.",
             temperature=0.0,
             no_speech_threshold=0.5,
             condition_on_previous_text=False,
         )
         text = "".join(seg.text for seg in segments).strip()
+        print(f"  ⚡ STT 소요: {time.time() - t0:.2f}s")
         return text
 
     def listen(self, playback: bool = False) -> str:

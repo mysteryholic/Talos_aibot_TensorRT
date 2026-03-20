@@ -76,27 +76,49 @@ class TTSEngine:
                 tmp_path = tmp.name
 
             try:
+<<<<<<< HEAD
+=======
+                t_synth = time.time()
+>>>>>>> f5ea495 (speed improvement)
                 _orig_stdout = sys.stdout
                 sys.stdout = io.StringIO()
                 try:
                     self._model.tts_to_file(text, self._speaker_id, tmp_path, speed=self._speed)
                 finally:
                     sys.stdout = _orig_stdout
+<<<<<<< HEAD
 
                 try:
                     # 1. 포맷 맞추기
                     data, sr = librosa.load(tmp_path, sr=48000)
+=======
+                synth_dur = time.time() - t_synth
+
+                try:
+                    t_proc = time.time()
+                    # soxr 리샘플링 (librosa보다 5-10배 빠름)
+                    import soxr
+                    data, orig_sr = sf.read(tmp_path, dtype='float32')
+                    if orig_sr != 48000:
+                        data = soxr.resample(data, orig_sr, 48000)
+                    
+>>>>>>> f5ea495 (speed improvement)
                     max_amp = np.max(np.abs(data))
                     if max_amp > 0:
                         data = data / max_amp
                     if len(data.shape) == 1:
                         data = np.column_stack((data, data))
                     
+<<<<<<< HEAD
                     # ---------------------------------------------------------
                     # [핵심 해결책] 스피커 절전모드 깨우기용 동적 무음 패딩 추가
                     # ---------------------------------------------------------
                     current_time = time.time()
                     # 이전 재생이 끝난 지 3초 이상 지났다면 절전모드 진입으로 간주하여 패딩 추가
+=======
+                    # 스피커 절전모드 깨우기용 무음 패딩
+                    current_time = time.time()
+>>>>>>> f5ea495 (speed improvement)
                     if self._last_speak_time == 0.0 or (current_time - self._last_speak_time > 1.5):
                         silence_sec = 0.3
                         silence_samples = int(48000 * silence_sec)
@@ -105,10 +127,17 @@ class TTSEngine:
                     else:
                         data_with_wakeup = data
 
+<<<<<<< HEAD
                     # 저장
                     sf.write(tmp_path, data_with_wakeup, 48000, subtype='PCM_16')
 
                     # [최종 복구] aplay 사용
+=======
+                    sf.write(tmp_path, data_with_wakeup, 48000, subtype='PCM_16')
+                    proc_dur = time.time() - t_proc
+
+                    # aplay 재생
+>>>>>>> f5ea495 (speed improvement)
                     tts_idx_str = os.environ.get("TTS_DEVICE_INDEX", "auto")
                     if tts_idx_str.isdigit():
                         tts_idx = int(tts_idx_str)
@@ -123,9 +152,18 @@ class TTSEngine:
                         "-D", f"plughw:{tts_idx},0", 
                         tmp_path
                     ]
+<<<<<<< HEAD
                     subprocess.run(cmd, check=True)
                     
                     self._last_speak_time = time.time()
+=======
+                    t_play = time.time()
+                    subprocess.run(cmd, check=True)
+                    play_dur = time.time() - t_play
+                    
+                    self._last_speak_time = time.time()
+                    print(f"  ⚡ TTS 합성: {synth_dur:.2f}s | 처리: {proc_dur:.2f}s | 재생: {play_dur:.2f}s")
+>>>>>>> f5ea495 (speed improvement)
                     
                 except Exception as e:
                     print(f"\n  [오류] 재생 실패: {e}")
