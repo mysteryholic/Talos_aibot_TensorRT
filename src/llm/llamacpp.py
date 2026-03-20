@@ -131,10 +131,10 @@ _instance: LlamaCppGenerator | None = None
 def get_generator() -> LlamaCppGenerator:
     global _instance
     if _instance is None:
-        from src.config import MODEL_GGUF_PATH, N_CTX, N_THREADS, TEMPERATURE, N_GPU_LAYERS, CHAT_FORMAT
+        from src.config import LLM_MODEL_PATH, N_CTX, N_THREADS, TEMPERATURE, N_GPU_LAYERS, CHAT_FORMAT
 
         _instance = LlamaCppGenerator(
-            model_path=MODEL_GGUF_PATH,
+            model_path=LLM_MODEL_PATH,
             n_ctx=N_CTX,
             n_threads=N_THREADS,
             temperature=TEMPERATURE,

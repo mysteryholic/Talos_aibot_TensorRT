@@ -1,6 +1,6 @@
 services:
-  talos_aibot:
-    container_name: talos_aibot
+  talos_aibot_jetson:
+    container_name: talos_aibot_jetson
     platform: linux/arm64
     build:
       context: ..
@@ -13,10 +13,11 @@ services:
     stop_grace_period: 15s
     runtime: nvidia
     network_mode: host
-    ipc: host
-    shm_size: "2gb"
     
-    # [추가] NVIDIA 컨테이너 권장: 메모리 및 스택 제한 해제 (안정성 향상)
+    # 🔥 [필수 수정] 2gb -> 16gb 로 변경하여 LLM 추론 시 VRAM 병목 및 OOM 방지
+    shm_size: "16gb"
+    
+    # NVIDIA 컨테이너 권장: 메모리 및 스택 제한 해제 (안정성 향상)
     ulimits:
       memlock: -1
       stack: 67108864
@@ -29,12 +30,11 @@ services:
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=all
-      
-      # [핵심 수정] 호스트 시스템의 PulseAudio 네이티브 소켓을 활용하여 paplay 로 재생하도록 지원합니다.
       - PULSE_SERVER=unix:/run/user/1000/pulse/native
-      
       - DISPLAY=${DISPLAY:-}
       - PYTHONUNBUFFERED=1
+      # 🔥 [수정 완료] tegra를 지우고 nvidia 라이브러리 경로를 최우선으로 지정!
+      - LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/nvidia:/usr/local/cuda/lib64:/usr/local/lib
 
     volumes:
       # Application source (live editing)
@@ -44,8 +44,8 @@ services:
       # Environment config
       - ../.env:/app/.env:ro
 
-      # Models (read-only, large files)
-      - ../../talos_aibot_jetson/models:/app/models:ro
+      # Models (엔진 빌드와 가중치 저장을 위해 쓰기 권한 허용)
+      - ../../talos_aibot_jetson/models:/app/models
 
       # Scripts
       - ../scripts:/app/scripts:ro
@@ -62,8 +62,10 @@ services:
       - /run/user/1000/pulse:/run/user/1000/pulse:ro
       - ~/.config/pulse/cookie:/root/.config/pulse/cookie:ro
 
-      # HuggingFace cache (avoid re-downloading models per container)
+      # HuggingFace cache
       - hf_cache:/root/.cache/huggingface
+      
+      # ❌ (에러의 원인이었던 호스트 강제 마운트 2줄 삭제 완료)
 
     devices:
       - /dev/snd

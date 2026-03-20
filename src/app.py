@@ -18,15 +18,25 @@ import time
 
 def _preload(tts: bool = False) -> None:
     """Preload heavy models and warm up CUDA so first query is fast."""
-    from src.llm.llamacpp import get_generator
+    import time
+    # 1. 먼저 config에서 공통 설정만 가져옵니다. (에러 유발자 MODEL_GGUF_PATH는 여기서 부르면 안 됩니다!)
+    from src.config import LLM_TYPE, INDEX_DIR, EMBED_MODEL_NAME, EMBED_DEVICE
     from src.rag.indexer import load_index
-    from src.config import INDEX_DIR, EMBED_MODEL_NAME, EMBED_DEVICE
 
-    print("Preloading models ...")
+    print(f"Preloading models (Engine: {LLM_TYPE}) ...")
     t0 = time.time()
 
+    # 2. [중요] 여기서 조건에 따라 '필요한 엔진만' 임포트합니다. 
+    # 이렇게 해야 안 쓰는 엔진 파일(llamacpp.py)을 읽다가 에러 나는 걸 막을 수 있습니다.
+    if LLM_TYPE == "trt_llm":
+        from src.llm.tensorrt_llm_runner import get_generator
+    else:
+        from src.llm.llamacpp import get_generator
+
+    # 3. 모델 로드 및 인덱스 로드
     generator = get_generator()
     index = load_index(index_dir=INDEX_DIR, embed_model_name=EMBED_MODEL_NAME, embed_device=EMBED_DEVICE)
+    
     if tts:
         from src.tts.engine import get_tts_engine
         get_tts_engine()
@@ -34,7 +44,14 @@ def _preload(tts: bool = False) -> None:
     print("  Warming up (dummy inference) ...")
     retriever = index.as_retriever(similarity_top_k=1)
     retriever.retrieve("warmup")
-    generator.generate_json(user_query="안녕", context="테스트")
+    
+    # 워밍업 실행
+    if hasattr(generator, "generate_stream"):
+        for _ in generator.generate_stream(user_query="안녕", context="테스트"):
+            pass
+    else:
+        generator.generate_json(user_query="안녕", context="테스트")
+    
     if tts:
         from src.tts.engine import get_tts_engine
         engine = get_tts_engine()

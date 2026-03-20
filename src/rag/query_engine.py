@@ -6,7 +6,6 @@ from typing import Any
 
 from llama_index.core import VectorStoreIndex
 
-from src.llm.llamacpp import get_generator
 from src.skills.registry import ALLOWED_SKILLS, execute_skills
 
 _ACTION_TAG_RE = re.compile(r"\[actions:\s*([^\]]+)\]")
@@ -90,29 +89,63 @@ def query(index: VectorStoreIndex, user_query: str, top_k: int = 3,
     context = "\n---\n".join(context_parts)
     sections = _build_section_action_map(context)
 
-    if verbose:
-        print("\n=== Generating Response (llama.cpp) ===")
-    generator = get_generator()
-    result = generator.generate_json(user_query=user_query, context=context)
-
-    reply = result.get("reply", "")
-    llm_actions = result.get("actions", [])
-    result["actions"] = _match_actions(reply, llm_actions, sections)
-
-    if verbose:
-        import json
-        print("\n=== LLM Output (JSON) ===")
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-
     GREEN = "\033[32m"
     YELLOW = "\033[33m"
     BOLD = "\033[1m"
     RESET = "\033[0m"
 
+    if verbose:
+        print("\n=== Generating Response (Streaming) ===")
+
+    from src.config import LLM_TYPE
+    if LLM_TYPE == "trt_llm":
+        from src.llm.tensorrt_llm_runner import get_generator
+    else:
+        from src.llm.llamacpp import get_generator
+        
+    generator = get_generator()
+
+    engine = None
+    if tts:
+        from src.tts.engine import get_tts_engine
+        engine = get_tts_engine()
+
+    result = {}
+    reply_full = ""
+
+    print(f"  {GREEN}{BOLD}💬 ", end="")
+    try:
+        # LLM Engine에서 문장을 실시간(Streaming)으로 뽑아옴
+        for event_type, content in generator.generate_stream(user_query=user_query, context=context):
+            if event_type == "sentence":
+                print(content, end=" ", flush=True)
+                reply_full += content + " "
+                if engine:
+                    engine.speak_stream(content)
+            elif event_type == "json":
+                result = content
+    except AttributeError:
+        # Fallback to older generate_json if generator doesn't support stream
+        result = generator.generate_json(user_query=user_query, context=context)
+        reply_full = result.get("reply", "")
+        print(f"{reply_full}", end="")
+        if engine and reply_full:
+            engine.speak(reply_full)
+
+    print(f"{RESET}")
+    result["reply"] = reply_full.strip()
+
+    llm_actions = result.get("actions", [])
+    result["actions"] = _match_actions(reply_full, llm_actions, sections)
+    
+    if verbose:
+        import json
+        print("\n=== LLM Output (JSON) ===")
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+
     actions = result.get("actions", [])
     skill_names = [a.get("skill", "idle") for a in actions if a.get("skill") != "idle"]
 
-    print(f"  {GREEN}{BOLD}💬 {reply}{RESET}")
     if skill_names:
         print(f"  {YELLOW}🤖 {', '.join(skill_names)}{RESET}")
 
@@ -126,12 +159,10 @@ def query(index: VectorStoreIndex, user_query: str, top_k: int = 3,
         skill_thread = threading.Thread(target=_run_skills, daemon=True)
         skill_thread.start()
 
-    if tts and reply:
-        from src.tts.engine import get_tts_engine
-        engine = get_tts_engine()
-        engine.speak(reply)
-
     if skill_thread is not None:
         skill_thread.join()
+
+    if engine:
+        engine.wait_stream_done()
 
     return result

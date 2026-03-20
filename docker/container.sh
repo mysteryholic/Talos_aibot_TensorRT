@@ -18,7 +18,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.yml"
-CONTAINER_NAME="talos_aibot"
+CONTAINER_NAME="talos_aibot_jetson"
 
 show_help() {
     echo "Usage: $0 <command> [args]"
