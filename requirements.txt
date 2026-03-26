@@ -1,16 +1,15 @@
-# NOTE: llama-cpp-python must be installed with CUDA support:
-#   CMAKE_ARGS="-DGGML_CUDA=on" pip install llama-cpp-python>=0.3.0
-llama-cpp-python>=0.3.0
-llama-index-core>=0.11.0,<0.15.0
-llama-index-vector-stores-faiss>=0.3.0
-llama-index-embeddings-huggingface>=0.4.0
-faiss-cpu>=1.7.0
-sentence-transformers>=3.0.0,<4.0.0
-python-dotenv>=1.0.0
-transformers==4.41.2
-accelerate>=0.20.0
-soxr>=0.3.0
-sounddevice>=0.4.6
-soundfile>=0.12.0
-faster-whisper>=1.0.0
-zenoh_ros2_sdk>=0.1.7
+python-dotenv
+flask
+faster-whisper
+llama-index-core
+llama-index-embeddings-huggingface
+llama-index-vector-stores-faiss
+faiss-cpu
+sounddevice
+soxr
+mediapipe
+opencv-python==4.9.0.80
+numpy==1.26.4
+h5py==3.10.0
+lapx
+zenoh_ros2_sdk

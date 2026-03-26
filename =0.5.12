@@ -1,0 +1,28 @@
+Looking in indexes: https://pypi.org/simple, https://pypi.jetson-ai-lab.io/jp6/cu126
+Collecting opencv-python==4.9.0.80
+  Downloading https://pypi.jetson-ai-lab.io/root/pypi/%2Bf/7b3/4a52e9da36dda/opencv_python-4.9.0.80-cp37-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl (41.3 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 41.3/41.3 MB 6.4 MB/s  0:00:06
+Collecting numpy==1.26.4
+  Downloading https://pypi.jetson-ai-lab.io/root/pypi/%2Bf/d20/9d8969599b27a/numpy-1.26.4-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl (14.2 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 14.2/14.2 MB 2.8 MB/s  0:00:05
+Collecting h5py==3.10.0
+  Downloading https://pypi.jetson-ai-lab.io/root/pypi/%2Bf/781/a24263c1270a6/h5py-3.10.0-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl (8.7 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 8.7/8.7 MB 2.7 MB/s  0:00:03
+Collecting lap
+  Downloading https://pypi.jetson-ai-lab.io/root/pypi/%2Bf/101/69f0401cf0ecd/lap-0.5.13-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl (1.7 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.7/1.7 MB 2.6 MB/s  0:00:00
+Installing collected packages: numpy, opencv-python, lap, h5py
+  Attempting uninstall: numpy
+    Found existing installation: numpy 1.26.4
+    Uninstalling numpy-1.26.4:
+      Successfully uninstalled numpy-1.26.4
+  Attempting uninstall: opencv-python
+    Found existing installation: opencv-python 4.9.0.80
+    Uninstalling opencv-python-4.9.0.80:
+      Successfully uninstalled opencv-python-4.9.0.80
+  Attempting uninstall: h5py
+    Found existing installation: h5py 3.10.0
+    Uninstalling h5py-3.10.0:
+      Successfully uninstalled h5py-3.10.0
+
+Successfully installed h5py-3.10.0 lap-0.5.13 numpy-1.26.4 opencv-python-4.9.0.80

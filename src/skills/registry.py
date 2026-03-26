@@ -75,10 +75,16 @@ def execute_skills(actions: list[dict]) -> list[str]:
 
         try:
             resp = client.call(a=skill_id, b=0)
+            
+            if resp is None:
+                logs.append(f"  [EXEC] {skill}() -> TIMEOUT/ERROR (no response)")
+                continue
+
             ok = resp.sum == 1
             tag = "OK" if ok else f"FAIL(code={resp.sum})"
             logs.append(f"  [EXEC] {skill}() -> {tag}")
         except Exception as e:
+            print(f"[DEBUG-NETWORK] ❌ 오류 발생: {e}")
             logs.append(f"  [EXEC] {skill}() -> ERROR: {e}")
 
     return logs

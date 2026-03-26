@@ -41,6 +41,12 @@ def _preload(tts: bool = False) -> None:
         from src.tts.engine import get_tts_engine
         get_tts_engine()
 
+    try:
+        from src.vision.vision_engine import get_vision_engine
+        get_vision_engine()
+    except Exception as e:
+        print(f"  [Vision] Initialization skipped: {e}")
+
     print("  Warming up (dummy inference) ...")
     retriever = index.as_retriever(similarity_top_k=1)
     retriever.retrieve("warmup")
@@ -58,6 +64,15 @@ def _preload(tts: bool = False) -> None:
         engine.synthesize_to_file("워밍업", "/tmp/_warmup.wav")
 
     print(f"  Ready in {time.time() - t0:.1f}s\n")
+    
+    # [DASHBOARD] Start web dashboard
+    try:
+        from src.web.dashboard import start_dashboard, add_log
+        start_dashboard()
+        add_log("SYS", "Talos AIBot Dashboard is READY.")
+    except Exception as e:
+        print(f"  [Dashboard] Failed to start: {e}")
+        
     return index
 
 
@@ -97,6 +112,8 @@ def cmd_chat(tts: bool = False) -> None:
             print(f"  ({time.time() - t0:.1f}s)\n")
     except (KeyboardInterrupt, EOFError):
         print("\n\nBye!")
+        import os
+        os._exit(0)
 
 
 def cmd_listen(tts: bool = False, playback: bool = False) -> None:
@@ -130,6 +147,8 @@ def cmd_listen(tts: bool = False, playback: bool = False) -> None:
             print(f"{DIM}  ── 총 응답시간: {time.time() - t0:.1f}s ──{RESET}\n")
     except KeyboardInterrupt:
         print("\n\nBye!")
+        import os
+        os._exit(0)
 
 def main() -> None:
     parser = argparse.ArgumentParser(

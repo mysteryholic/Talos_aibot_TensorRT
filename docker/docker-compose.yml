@@ -13,6 +13,7 @@ services:
     stop_grace_period: 15s
     runtime: nvidia
     network_mode: host
+    privileged: true
     
     # 🔥 [필수 수정] 2gb -> 16gb 로 변경하여 LLM 추론 시 VRAM 병목 및 OOM 방지
     shm_size: "16gb"
@@ -58,6 +59,9 @@ services:
       - /dev/snd:/dev/snd
       - /run/udev:/run/udev:ro
 
+      # Camera and USB devices (RealSense auto-detection)
+      - /dev:/dev
+
       # Host PulseAudio Native Socket Integration
       - /run/user/1000/pulse:/run/user/1000/pulse:ro
       - ~/.config/pulse/cookie:/root/.config/pulse/cookie:ro
@@ -70,9 +74,10 @@ services:
     devices:
       - /dev/snd
 
-    # ALSA 장치 접근 권한 부여
+    # ALSA 및 비디오 장치 접근 권한 부여
     group_add:
       - audio
+      - video
 
     logging:
       driver: json-file

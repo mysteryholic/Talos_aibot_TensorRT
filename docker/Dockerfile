@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libmecab-dev mecab \
     libpulse0 libpulse-dev pulseaudio-utils \
     libopenblas-dev \
-    openmpi-bin \
+    openmpi-bin libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
 # 🔥 [물리적 파괴 코드 완전판] 파이썬이 고집부리는 원본 경로의 0바이트 파일을 박살내고 진짜로 덮어쓰기!
@@ -56,6 +56,8 @@ RUN CMAKE_ARGS="-DGGML_CUDA=on -DCUDA_ARCHITECTURES=87 -DCMAKE_EXE_LINKER_FLAGS=
 
 # Main Python dependencies
 COPY requirements.txt /tmp/requirements.txt
+# 🔥 Fix: prevent "Cannot uninstall blinker 1.4" by deleting distutils egg-info
+RUN rm -rf /usr/lib/python3/dist-packages/blinker* /usr/lib/python3/dist-packages/Blinker* || true
 RUN pip3 install --no-cache-dir -r /tmp/requirements.txt
 
 # MeloTTS 설치 (의존성 포함)

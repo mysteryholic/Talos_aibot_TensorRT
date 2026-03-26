@@ -256,6 +256,14 @@ class STTEngine:
         )
         text = "".join(seg.text for seg in segments).strip()
         print(f"  ⚡ STT 소요: {time.time() - t0:.2f}s")
+        
+        # [DASHBOARD]
+        if text:
+            try:
+                from src.web.dashboard import add_log
+                add_log("MIC", text)
+            except Exception: pass
+            
         return text
 
     def listen(self, playback: bool = False) -> str:

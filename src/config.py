@@ -51,11 +51,7 @@ TTS_SPEED: float = _float(os.environ.get("TTS_SPEED"), 1.1)
 TTS_PITCH_SHIFT: float = _float(os.environ.get("TTS_PITCH_SHIFT"), -5.0)
 TTS_DEVICE: str = os.environ.get("TTS_DEVICE", "cuda")
 
-<<<<<<< HEAD
-STT_MODEL_SIZE: str = os.environ.get("STT_MODEL_SIZE", "small")
-=======
 STT_MODEL_SIZE: str = os.environ.get("STT_MODEL_SIZE", "tiny")
->>>>>>> f5ea495 (speed improvement)
 STT_LANGUAGE: str = os.environ.get("STT_LANGUAGE", "ko")
 STT_DEVICE: str = os.environ.get("STT_DEVICE", "cuda")
 STT_COMPUTE_TYPE: str = os.environ.get("STT_COMPUTE_TYPE", "float16")
